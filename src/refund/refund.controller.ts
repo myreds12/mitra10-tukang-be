@@ -18,7 +18,7 @@ import { CreateRefundDto } from './dto/create-refund.dto';
 import { UpdateRefundDto } from './dto/update-refund.dto';
 import { QueryParamsDto } from 'src/common/dto/query-params.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { RequestWithUser } from 'src/common/interface/request-with-user.interface';
 import { Response as IExpressResponse } from 'express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam, ApiQuery, ApiConsumes } from '@nestjs/swagger';
@@ -98,15 +98,28 @@ export class RefundController {
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'Refund not found' })
-  @UseInterceptors(FilesInterceptor('refunds_evidences'))
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'refund_evidences' },
+      { name: 'refunds_evidences' },
+    ]),
+  )
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateRefundDto: UpdateRefundDto,
     @Req() req: RequestWithUser,
-    @UploadedFiles() refunds_evidences: Array<Express.Multer.File>,
+    @UploadedFiles()
+    files: {
+      refund_evidences?: Array<Express.Multer.File>;
+      refunds_evidences?: Array<Express.Multer.File>;
+    },
   ) {
     const user = req.user;
-    return await this.refundService.update(id, updateRefundDto, user, refunds_evidences);
+    const refundEvidences = [
+      ...(files?.refund_evidences ?? []),
+      ...(files?.refunds_evidences ?? []),
+    ];
+    return await this.refundService.update(id, updateRefundDto, user, refundEvidences);
   }
 
   @Delete(':id')

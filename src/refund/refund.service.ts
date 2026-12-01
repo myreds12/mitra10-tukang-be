@@ -538,14 +538,15 @@ export class RefundService {
     id: number,
     updateRefundDto: UpdateRefundDto,
     user: users,
-    refunds_evidences: Express.Multer.File[],
+    refund_evidences: Express.Multer.File[],
   ) {
     try {
       const { id: user_id } = user;
 
-      const evidences: Array<Prisma.refund_evidencesCreateManyRefundInput> =
-        refunds_evidences
-          ? refunds_evidences.map((evidence) => ({
+      const hasNewEvidences = Array.isArray(refund_evidences) && refund_evidences.length > 0;
+      const evidences: Array<Prisma.refund_evidencesCreateManyRefundInput> | undefined =
+        hasNewEvidences
+          ? refund_evidences.map((evidence) => ({
             evidence_location: evidence.filename,
             created_by: user_id,
           }))
@@ -584,34 +585,44 @@ export class RefundService {
         penalty_nominal: updateRefundDto.penalty_nominal
           ? updateRefundDto.penalty_nominal
           : null,
-        refund_evidences: {
-          create: evidences,
-        },
+        ...(hasNewEvidences
+          ? {
+              refund_evidences: {
+                create: evidences,
+              },
+            }
+          : {}),
         voucher: updateRefundDto.voucher ? updateRefundDto.voucher : null,
         updated_by: user_id,
       };
 
-      const [refundEvidences, refund] = await this.dbService.$transaction([
-        this.dbService.refund_evidences.deleteMany({ where: { refund_id: id } }),
-        this.dbService.refund.update({
-          where: { id },
-          data: {
-            ...refundConn,
-            ...refundData,
-          },
-          include: {
-            orders: {
-              include: {
-                work_orders: {
-                  include: {
-                    work_order_tukang: true,
-                  },
+      const refundUpdateQuery = this.dbService.refund.update({
+        where: { id },
+        data: {
+          ...refundConn,
+          ...refundData,
+        },
+        include: {
+          orders: {
+            include: {
+              work_orders: {
+                include: {
+                  work_order_tukang: true,
                 },
               },
             },
           },
-        })
-      ])
+        },
+      });
+
+      const refund = hasNewEvidences
+        ? (
+            await this.dbService.$transaction([
+              this.dbService.refund_evidences.deleteMany({ where: { refund_id: id } }),
+              refundUpdateQuery,
+            ])
+          )[1]
+        : await refundUpdateQuery;
 
       if (refund) {
         await this.notifService.create(
